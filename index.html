@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Expense Ledger</title>
+  <style>
+    body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; color: #182b36; }
+    form, label { display: grid; gap: .4rem; }
+    form { gap: 1rem; padding: 1rem; background: #f0f5f7; border-radius: .5rem; }
+    input, button { padding: .5rem; font: inherit; }
+    button { justify-self: start; }
+    ul { padding: 0; list-style: none; }
+    li { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid #ccd6da; padding: .5rem 0; overflow-wrap: anywhere; }
+    [role="alert"] { color: #8c2018; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Expense Ledger</h1>
+    <form id="expense-form">
+      <label>Expense name <input id="expense-name" required></label>
+      <label>Amount (USD) <input id="amount" inputmode="decimal" placeholder="0.00" required></label>
+      <button>Add expense</button>
+    </form>
+    <p id="error" role="alert"></p>
+    <h2>Expenses</h2>
+    <ul id="expenses"></ul>
+    <p aria-live="polite"><strong>Total: <span id="total">$0.00</span></strong></p>
+  </main>
+  <script>
+    const storageKey = 'expense-ledger.entries.v1';
+    const form = document.querySelector('#expense-form');
+    const nameInput = document.querySelector('#expense-name');
+    const amountInput = document.querySelector('#amount');
+    const list = document.querySelector('#expenses');
+    const total = document.querySelector('#total');
+    const error = document.querySelector('#error');
+    let entries = [];
+
+    function usd(cents) {
+      const digits = String(cents).padStart(3, '0');
+      return '$' + digits.slice(0, -2) + '.' + digits.slice(-2);
+    }
+
+    function sum(items) {
+      return items.reduce((value, item) => value + item.cents, 0);
+    }
+
+    function render() {
+      list.replaceChildren();
+      for (const {name, cents} of entries) {
+        const row = document.createElement('li');
+        const label = document.createElement('span');
+        const amount = document.createElement('span');
+        label.textContent = name;
+        amount.textContent = usd(cents);
+        row.append(label, amount);
+        list.append(row);
+      }
+      total.textContent = usd(sum(entries));
+    }
+
+    function load() {
+      const saved = localStorage.getItem(storageKey);
+      if (saved === null) return [];
+      const items = JSON.parse(saved);
+      if (!Array.isArray(items) || !items.every(item => item &&
+          typeof item.name === 'string' && item.name.trim() &&
+          Number.isSafeInteger(item.cents) && item.cents > 0) ||
+          !Number.isSafeInteger(sum(items))) {
+        throw new Error('Invalid saved ledger');
+      }
+      return items;
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) {
+        error.textContent = 'Enter an expense name.';
+        nameInput.focus();
+        return;
+      }
+      const parts = /^(\d*)(?:\.(\d{1,2}))?$/.exec(amountInput.value.trim());
+      const cents = parts ? Number(parts[1] + (parts[2] || '').padEnd(2, '0')) : NaN;
+      if (!Number.isSafeInteger(cents) || cents <= 0) {
+        error.textContent = 'Enter a positive USD amount with at most two decimal places.';
+        amountInput.focus();
+        return;
+      }
+      const next = [...entries, {name, cents}];
+      if (!Number.isSafeInteger(sum(next))) {
+        error.textContent = 'This amount would make the total too large.';
+        return;
+      }
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        error.textContent = 'The expense was not saved. Check your browser storage settings and available space.';
+        return;
+      }
+      entries = next;
+      render();
+      error.textContent = '';
+      form.reset();
+      nameInput.focus();
+    });
+
+    try {
+      entries = load();
+      render();
+    } catch {
+      form.hidden = true;
+      form.style.display = 'none';
+      total.textContent = 'Unavailable';
+      error.textContent = 'Cannot read the saved ledger. No entries have been changed.';
+    }
+  </script>
+</body>
+</html>
